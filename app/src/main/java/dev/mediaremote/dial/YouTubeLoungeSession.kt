@@ -93,6 +93,10 @@ internal class YouTubeLoungeSession(
     private val running = AtomicBoolean(false)
     private val stateSyncQueued = AtomicBoolean(false)
     private val stateSyncDirty = AtomicBoolean(false)
+    private val playbackEventQueued = AtomicBoolean(false)
+    private val playbackObserver = MediaSessionBridge.PlaybackObserver(appContext) {
+        schedulePlaybackEventSync()
+    }
     private val bindParams = LoungeBindParams(
         deviceId = DialIdentityStore.loungeDeviceId(appContext),
         screenName = screenName,
@@ -167,6 +171,7 @@ internal class YouTubeLoungeSession(
         }
         mediaSyncFuture?.cancel(true)
         mediaSyncFuture = null
+        playbackObserver.close()
         rpcConnection?.disconnect()
         rpcConnection = null
         rpcFuture?.cancel(true)
@@ -853,11 +858,14 @@ internal class YouTubeLoungeSession(
         }
     }
 
+    @Synchronized
     private fun startMediaSync() {
-        if (mediaSyncFuture != null) return
+        if (!running.get() || mediaSyncFuture != null) return
         mediaSyncFuture = mediaSyncExecutor.scheduleAtFixedRate(
             {
                 if (running.get()) {
+                    runCatching { playbackObserver.refresh() }
+                        .onFailure { Log.w(TAG, "Playback observer refresh failed", it) }
                     runCatching { publishMediaState(aid = null, force = false) }
                         .onFailure { Log.w(TAG, "Periodic media state sync failed", it) }
                 }
@@ -866,6 +874,21 @@ internal class YouTubeLoungeSession(
             MEDIA_SYNC_INTERVAL_MS,
             TimeUnit.MILLISECONDS,
         )
+    }
+
+    private fun schedulePlaybackEventSync() {
+        if (!running.get() || !observingPlayback() ||
+            !playbackEventQueued.compareAndSet(false, true)
+        ) return
+        runCatching {
+            mediaSyncExecutor.execute {
+                playbackEventQueued.set(false)
+                if (running.get()) {
+                    runCatching { publishMediaState(aid = null, force = false) }
+                        .onFailure { Log.w(TAG, "Playback event sync failed", it) }
+                }
+            }
+        }.onFailure { playbackEventQueued.set(false) }
     }
 
     private fun requestMediaSync(aid: Int?, force: Boolean, delayMs: Long) {
