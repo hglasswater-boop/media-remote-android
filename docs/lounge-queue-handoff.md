@@ -353,33 +353,3 @@ Pending selections also no longer accept the sender queue's positional mapping
 as proof of playback. The old native queue can expose the same size and index
 before metadata changes; confirmation requires the direct requested video ID
 or an accepted MediaSession transition.
-
-### Event-driven automatic transition correction (2026-10-21)
-
-The RQ correction previously started only after the one-second MediaSession
-poll observed a local track change. That polling delay let the divergent local
-next item play before `playFromMediaId` requested the controller's next item.
-
-The receiver now registers a `MediaController.Callback` for metadata, playback
-state, and queue changes. Callback bursts are coalesced and published through
-the existing single media-sync executor and synchronized track publisher.
-The main-thread callback never performs network requests or transport commands.
-Periodic polling remains as a fallback and reattaches the observer when the
-selected session token changes. Receiver shutdown unregisters the observer.
-Existing RQ selection and acceptance checks still apply; a callback alone is
-not proof that the requested track was accepted.
-
-This reduces detection latency; it does not give the receiver control of YTM's
-audio buffer or align the two native queues. It must not be described as a
-complete fix for audible intermediate tracks. A duration-based early handoff
-was deliberately excluded: extrapolated position and stale durations could cut
-off the current song, mishandle repeat, or advance after a seek. The existing
-transport exposes no verified way to install the sender's full RQ order in the
-native player. Further prevention needs a verified queue-installation or
-prepare-next capability, rather than an earlier guessed end-of-track command.
-
-Device verification remains pending: compare natural transitions before/after,
-including audible intermediate audio, queue index and correction logs. Also
-check paused playback, seeking near the end, repeated tracks, YTM session
-replacement, and stopping the receiver. A debug APK or passing unit tests alone
-does not establish audio improvement.

@@ -184,39 +184,6 @@ object MediaSessionBridge {
     private fun controller(context: Context): MediaController? =
         controllerSource(context)?.controller ?: coldStartController?.takeIf(::isYouTubeMusicController)
 
-    /** Observe the selected YTM session; refresh periodically to follow session replacement. */
-    internal class PlaybackObserver(
-        private val context: Context,
-        private val onChanged: () -> Unit,
-    ) : AutoCloseable {
-        private var observed: MediaController? = null
-        private var closed = false
-        private val handler = Handler(Looper.getMainLooper())
-        private val callback = object : MediaController.Callback() {
-            override fun onMetadataChanged(metadata: MediaMetadata?) = onChanged()
-            override fun onPlaybackStateChanged(state: PlaybackState?) = onChanged()
-            override fun onQueueChanged(queue: MutableList<android.media.session.MediaSession.QueueItem>?) = onChanged()
-            override fun onSessionDestroyed() = onChanged()
-        }
-
-        @Synchronized fun refresh() {
-            if (closed) return
-            val current = controller(context)
-            if (observed?.sessionToken == current?.sessionToken) return
-            observed?.unregisterCallback(callback)
-            observed = null
-            current?.registerCallback(callback, handler)
-            observed = current
-            Log.i(TAG, "Playback observer session changed: attached=${current != null}")
-        }
-
-        @Synchronized override fun close() {
-            closed = true
-            observed?.unregisterCallback(callback)
-            observed = null
-        }
-    }
-
     private fun isYouTubeMusicController(controller: MediaController): Boolean =
         runCatching { controller.packageName == TARGET_PACKAGE }.getOrDefault(false)
 

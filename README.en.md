@@ -116,7 +116,6 @@ If the problem persists, open an [Issue](https://github.com/hglasswater-boop/med
 
 - Some playlists, including `Favorite Songs`, may appear as a generic queue name on the controller
 - Metadata behavior is not guaranteed to match a genuine Chromecast exactly
-- In RQ queues, playback-side YouTube Music can briefly start its own next song before correction to the controller's next item. MediaSession callbacks reduce the wait for the one-second poll, but cannot guarantee prevention of audio played before notification. The improvement has not yet been measured on a device
 - Compatibility may change whenever YouTube Music changes its undocumented DIAL / Lounge behavior
 - The project does not bypass DRM, spoof Google Cast certificates, or store Google account credentials
 
