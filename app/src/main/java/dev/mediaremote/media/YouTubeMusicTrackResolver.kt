@@ -36,6 +36,71 @@ internal object YouTubeMusicTrackResolver {
     )
 
     private val cache = LinkedHashMap<String, CacheEntry>(32, 0.75f, true)
+    private val expectedCache = LinkedHashMap<String, Pair<ExpectedTrack?, Long>>()
+
+    /** Fetch only the requested video, never substitute a title-search result. Worker thread only. */
+    fun expectedTrack(videoId: String): ExpectedTrack? {
+        if (!YOUTUBE_VIDEO_ID.matches(videoId)) return null
+        synchronized(expectedCache) {
+            expectedCache[videoId]?.takeIf { it.second > System.currentTimeMillis() }?.let { return it.first }
+        }
+        val result = runCatching {
+            val version = webRemixClientVersion()
+            val body = JSONObject().put("context", JSONObject().put("client", JSONObject()
+                .put("clientName", "WEB_REMIX").put("clientVersion", version).put("hl", "ja").put("gl", "JP")))
+                .put("videoId", videoId)
+            val connection = (URL("$YTM_ORIGIN/youtubei/v1/next?prettyPrint=false").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Origin", YTM_ORIGIN)
+                setRequestProperty("X-YouTube-Client-Name", "67")
+                setRequestProperty("X-YouTube-Client-Version", version)
+            }
+            try {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (connection.responseCode !in 200..299) null else {
+                    val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+                    expectedTrackFromResponse(json, videoId)
+                }
+            } finally { connection.disconnect() }
+        }.getOrElse {
+            Log.w(TAG, "Exact video metadata lookup failed: type=${it.javaClass.simpleName}")
+            null
+        }
+        synchronized(expectedCache) {
+            expectedCache[videoId] = result to (System.currentTimeMillis() + if (result == null) 15_000L else POSITIVE_CACHE_MS)
+            while (expectedCache.size > MAX_CACHE_ENTRIES) expectedCache.remove(expectedCache.keys.first())
+        }
+        return result
+    }
+
+    internal fun expectedTrackFromResponse(node: Any?, videoId: String, depth: Int = 0): ExpectedTrack? {
+        if (depth > MAX_JSON_DEPTH) return null
+        fun label(value: JSONObject?): String = value?.optJSONArray("runs")?.let { runs ->
+            (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
+        } ?: value?.optString("simpleText").orEmpty()
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("playlistPanelVideoRenderer")?.takeIf { it.optString("videoId") == videoId }?.let {
+                    val title = label(it.optJSONObject("title"))
+                    val artist = label(it.optJSONObject("shortBylineText"))
+                    val seconds = parseDurationSeconds(label(it.optJSONObject("lengthText")))
+                    if (title.isNotBlank() && artist.isNotBlank() && seconds != null && seconds > 0) {
+                        return ExpectedTrack(videoId, title, artist, seconds * 1000L)
+                    }
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) expectedTrackFromResponse(node.opt(keys.next()), videoId, depth + 1)?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until node.length()) expectedTrackFromResponse(node.opt(i), videoId, depth + 1)?.let { return it }
+        }
+        return null
+    }
 
     fun resolve(snapshot: MediaSnapshot): String? = resolve(
         title = snapshot.title,

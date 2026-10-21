@@ -4,12 +4,11 @@ import dev.mediaremote.media.MediaSnapshot
 
 private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 
+/** A transition alone is not evidence of the requested song; require a verified video ID. */
 internal fun pendingSelectionConfirmed(
     expectedVideoId: String,
     directVideoId: String?,
-    requiresTransition: Boolean,
-    transitioned: Boolean,
-): Boolean = (!requiresTransition && directVideoId == expectedVideoId) || transitioned
+): Boolean = directVideoId == expectedVideoId
 
 internal fun trackIdentityChanged(previous: MediaSnapshot, current: MediaSnapshot): Boolean {
     // Queue replacements count even when two entries have identical visible metadata.

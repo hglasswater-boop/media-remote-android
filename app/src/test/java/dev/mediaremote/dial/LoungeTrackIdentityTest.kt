@@ -9,11 +9,14 @@ import org.junit.Test
 class LoungeTrackIdentityTest {
     @Test fun staleNativeQueuePositionCannotConfirmANewSenderSelection() {
         // Both queues can expose 25 items at index zero while old metadata is still playing.
-        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", null, false, false))
-        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", "jvz8VARzV0Q", false, false))
-        assertTrue(pendingSelectionConfirmed("-EGCD9iwH-Y", "-EGCD9iwH-Y", false, false))
-        assertTrue(pendingSelectionConfirmed("-EGCD9iwH-Y", null, false, true))
-        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", "-EGCD9iwH-Y", true, false))
+        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", null))
+        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", "jvz8VARzV0Q"))
+        assertTrue(pendingSelectionConfirmed("-EGCD9iwH-Y", "-EGCD9iwH-Y"))
+        // Returning to old metadata (or any unrelated transition) proves no requested identity.
+        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", null))
+        assertFalse(pendingSelectionConfirmed("-EGCD9iwH-Y", "jvz8VARzV0Q"))
+        // Exact identity verification can confirm an already-playing correct next item.
+        assertTrue(pendingSelectionConfirmed("-EGCD9iwH-Y", "-EGCD9iwH-Y"))
     }
 
     private val confirmed = MediaSnapshot(

@@ -10,7 +10,8 @@ import android.content.Context
  * lets us reject an old MediaSession id that survives into the next track.
  */
 internal object YouTubeMediaIdentityStore {
-    private const val PREFS = "youtube_media_identity"
+    // Discard identities written by the former any-transition acceptance rule.
+    private const val PREFS = "youtube_media_identity_verified_v2"
     private const val KEY_VIDEO_ID = "video_id"
     private const val KEY_TITLE = "title"
     private const val KEY_ARTIST = "artist"

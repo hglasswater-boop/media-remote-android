@@ -13,6 +13,8 @@ import dev.mediaremote.media.MediaQueueWindowShift
 import dev.mediaremote.media.RemoteMediaCommand
 import dev.mediaremote.media.YouTubeMediaIdentityStore
 import dev.mediaremote.media.YouTubeMusicTrackResolver
+import dev.mediaremote.media.expectedTrackMatches
+import dev.mediaremote.media.expectedTrackConflicts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -108,6 +110,7 @@ internal class YouTubeLoungeSession(
     @Volatile private var senderConnected = false
     @Volatile private var pendingStateAid: Int? = null
     @Volatile private var pendingIdentityKey: String? = null
+    private var rqTransitionInspectionKey: String? = null
     private val outgoingOffset = AtomicInteger(0)
     @Volatile private var currentVideoId: String? = null
     @Volatile private var currentListId: String? = null
@@ -921,7 +924,6 @@ internal class YouTubeLoungeSession(
         // Ask YTM to play the sender's actual next item before acknowledging that item upstream.
         if (trackChanged && redirectDivergentRqTransition(snapshot, previous)) {
             unresolvedTransitionState?.let { sendMessage(aid, "onStateChange", it) }
-            lastMediaSnapshot = snapshot
             return
         }
 
@@ -993,6 +995,51 @@ internal class YouTubeLoungeSession(
         val targetId = playlistVideoIdFromSnapshot(snapshot, previous) ?: return false
         if (targetId == currentVideoId || targetId == snapshot.mediaId) return false
         val targetIndex = currentVideoIds.indexOf(targetId).takeIf { it >= 0 } ?: return false
+        val key = "${currentListId}:$targetIndex:$targetId:${identityKey(snapshot)}"
+        if (rqTransitionInspectionKey == key) return true
+        rqTransitionInspectionKey = key
+        val listId = currentListId
+        // Missing native IDs are not evidence of a different song. Inspect the exact target off
+        // the sync thread before issuing another playback command.
+        identityResolverExecutor.execute {
+            val metadata = YouTubeMusicTrackResolver.expectedTrack(targetId)
+            runCatching {
+                mediaSyncExecutor.execute inspection@{
+                    synchronized(this) {
+                        try {
+                            if (!running.get() || rqTransitionInspectionKey != key ||
+                                senderExpectedVideoId != null || currentListId != listId ||
+                                currentVideoIds.getOrNull(targetIndex) != targetId ||
+                                lastMediaSnapshot != previous
+                            ) return@inspection
+                            val fresh = MediaSessionBridge.snapshot(appContext)
+                            if (!sameTrack(snapshot, fresh) || fresh.queueIndex != snapshot.queueIndex ||
+                                fresh.queueWindow != snapshot.queueWindow || metadata == null
+                            ) return@inspection
+                            if (expectedTrackMatches(metadata, fresh)) {
+                                YouTubeMediaIdentityStore.rememberResolved(appContext, targetId,
+                                    fresh.title, fresh.artist, fresh.durationMs)
+                                setCurrentVideo(targetId)
+                                currentVideoConfirmed = true
+                                currentIndex = targetIndex
+                                lastMediaSnapshot = fresh.copy(mediaId = targetId)
+                                Log.i(TAG, "Exact next item verified; no playback redispatch: videoId=$targetId")
+                                requestMediaSync(aid = null, force = true, delayMs = 0)
+                            } else if (expectedTrackConflicts(metadata, fresh)) {
+                                dispatchRqCorrection(fresh, targetId, targetIndex)
+                            }
+                        } finally {
+                            if (rqTransitionInspectionKey == key) rqTransitionInspectionKey = null
+                        }
+                    }
+                }
+            }.onFailure { synchronized(this) { if (rqTransitionInspectionKey == key) rqTransitionInspectionKey = null } }
+        }
+        return true
+    }
+
+    @Synchronized
+    private fun dispatchRqCorrection(snapshot: MediaSnapshot, targetId: String, targetIndex: Int): Boolean {
         val baseline = snapshot
         val url = buildMusicUrl(targetId, currentListId, targetIndex, currentCtt, currentParams)
         Log.i(TAG, "RQ local queue advanced; requesting sender item: videoId=$targetId index=$targetIndex " +
@@ -1130,13 +1177,10 @@ internal class YouTubeLoungeSession(
             }
 
         if (expected != null) {
-            val transitionedToRequestedSelection =
-                senderSelectionCommandAccepted && pendingSelectionTrackTransitioned(snapshot, previousSnapshot)
             // The old native queue can have the same size and index as the new sender queue.
             // Its positional mapping is not evidence that the requested song has started.
             if (pendingSelectionConfirmed(
-                    expected, directResolved, senderSelectionRequiresTransition,
-                    transitionedToRequestedSelection,
+                    expected, directResolved,
                 )
             ) {
                 senderExpectedVideoId = null
@@ -1154,10 +1198,10 @@ internal class YouTubeLoungeSession(
                     artist = snapshot.artist,
                     durationMs = snapshot.durationMs,
                 )
-                if (transitionedToRequestedSelection && playlistResolved != expected && directResolved != expected) {
+                if (directResolved == expected) {
                     Log.i(
                         TAG,
-                        "Confirmed pending selection from MediaSession transition: " +
+                        "Confirmed pending selection from verified video identity: " +
                             "videoId=$expected title=${snapshot.title.take(80)}",
                     )
                 }
@@ -1331,66 +1375,72 @@ internal class YouTubeLoungeSession(
                 repeat(IDENTITY_RESOLUTION_ATTEMPTS) { attempt ->
                     if (!running.get() || !observingPlayback()) return@execute
 
-                    val videoId = YouTubeMusicTrackResolver.resolve(
-                        candidateSnapshot,
-                        forceRefresh = attempt > 0,
-                    )
+                    val requestedId = senderExpectedVideoId
+                    val requestedMetadata = requestedId?.let(YouTubeMusicTrackResolver::expectedTrack)
+                    val videoId = if (requestedId != null) {
+                        requestedMetadata?.takeIf { expectedTrackMatches(it, candidateSnapshot) }?.videoId
+                    } else YouTubeMusicTrackResolver.resolve(candidateSnapshot, forceRefresh = attempt > 0)
                     if (videoId != null) {
-                        val fresh = MediaSessionBridge.snapshot(appContext)
-                        if (!sameTrack(candidateSnapshot, fresh)) {
-                            Log.i(
-                                TAG,
-                                "Discarded catalog identity for superseded track: ${candidateSnapshot.title.take(80)}",
-                            )
-                            return@execute
-                        }
-
-                        val expected = senderExpectedVideoId
-                            ?.takeIf { SystemClock.elapsedRealtime() <= senderSelectionDeadlineMs }
-                        if (expected != null && videoId != expected) {
-                            Log.i(
-                                TAG,
-                                "Catalog identity does not match pending selection: " +
-                                    "expected=$expected resolved=$videoId title=${fresh.title.take(80)}",
-                            )
-                        } else if (
-                            currentVideoConfirmed &&
-                            currentVideoId != null &&
-                            currentVideoId != videoId
-                        ) {
-                            Log.i(
-                                TAG,
-                                "Discarded catalog identity for confirmed selection: " +
-                                    "current=$currentVideoId resolved=$videoId title=${fresh.title.take(80)}",
-                            )
-                            return@execute
-                        } else {
-                            YouTubeMediaIdentityStore.rememberResolved(
-                                context = appContext,
-                                videoId = videoId,
-                                title = fresh.title,
-                                artist = fresh.artist,
-                                durationMs = fresh.durationMs,
-                            )
-                            val hydrated = MediaSessionBridge.snapshot(appContext)
-                            if (hydrated.mediaId == videoId && sameTrack(candidateSnapshot, hydrated)) {
-                                syncCurrentVideo(
-                                    hydrated,
-                                    invalidateWhenMissing = true,
-                                    previousSnapshot = lastMediaSnapshot,
-                                )
-                                setCurrentVideo(videoId)
-                                alignPlaylistContextForLocalVideo(videoId, hydrated)
+                        synchronized(this) {
+                            val fresh = MediaSessionBridge.snapshot(appContext)
+                            if (!sameTrack(candidateSnapshot, fresh) ||
+                                senderExpectedVideoId != requestedId ||
+                                (requestedId != null && requestedMetadata?.let { expectedTrackMatches(it, fresh) } != true)
+                            ) {
                                 Log.i(
                                     TAG,
-                                    "Resolved local track identity: ${hydrated.title.take(80)} -> $videoId",
+                                    "Discarded catalog identity for superseded track: ${candidateSnapshot.title.take(80)}",
                                 )
-                                sendPendingPlaylistChange(aid = null)
-                                sendNowPlaying(aid = null, snapshot = hydrated)
-                                sendHasPreviousNextChanged(aid = null, snapshot = hydrated)
-                                if (currentVideoConfirmed) queueStateChange(aid = null)
-                                synchronized(this) { lastMediaSnapshot = snapshotWithConfirmedIdentity(hydrated) }
                                 return@execute
+                            }
+
+                            val expected = senderExpectedVideoId
+                                ?.takeIf { SystemClock.elapsedRealtime() <= senderSelectionDeadlineMs }
+                            if (expected != null && videoId != expected) {
+                                Log.i(
+                                    TAG,
+                                    "Catalog identity does not match pending selection: " +
+                                        "expected=$expected resolved=$videoId title=${fresh.title.take(80)}",
+                                )
+                            } else if (
+                                currentVideoConfirmed &&
+                                currentVideoId != null &&
+                                currentVideoId != videoId
+                            ) {
+                                Log.i(
+                                    TAG,
+                                    "Discarded catalog identity for confirmed selection: " +
+                                        "current=$currentVideoId resolved=$videoId title=${fresh.title.take(80)}",
+                                )
+                                return@execute
+                            } else {
+                                YouTubeMediaIdentityStore.rememberResolved(
+                                    context = appContext,
+                                    videoId = videoId,
+                                    title = fresh.title,
+                                    artist = fresh.artist,
+                                    durationMs = fresh.durationMs,
+                                )
+                                val hydrated = MediaSessionBridge.snapshot(appContext)
+                                if (hydrated.mediaId == videoId && sameTrack(candidateSnapshot, hydrated)) {
+                                    syncCurrentVideo(
+                                        hydrated,
+                                        invalidateWhenMissing = true,
+                                        previousSnapshot = lastMediaSnapshot,
+                                    )
+                                    setCurrentVideo(videoId)
+                                    alignPlaylistContextForLocalVideo(videoId, hydrated)
+                                    Log.i(
+                                        TAG,
+                                        "Resolved local track identity: ${hydrated.title.take(80)} -> $videoId",
+                                    )
+                                    sendPendingPlaylistChange(aid = null)
+                                    sendNowPlaying(aid = null, snapshot = hydrated)
+                                    sendHasPreviousNextChanged(aid = null, snapshot = hydrated)
+                                    if (currentVideoConfirmed) queueStateChange(aid = null)
+                                    synchronized(this) { lastMediaSnapshot = snapshotWithConfirmedIdentity(hydrated) }
+                                    return@execute
+                                }
                             }
                         }
                     }

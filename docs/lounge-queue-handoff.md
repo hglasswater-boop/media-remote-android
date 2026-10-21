@@ -353,3 +353,37 @@ Pending selections also no longer accept the sender queue's positional mapping
 as proof of playback. The old native queue can expose the same size and index
 before metadata changes; confirmation requires the direct requested video ID
 or an accepted MediaSession transition.
+
+### Exact requested-video verification (0.6.41)
+
+The 2026-10-21 two-device trace showed the native player already playing Centro
+(`VxHTOxrKDUQ`) at the next queue position. Its raw MediaSession video ID was
+empty. The receiver incorrectly treated that as divergence, redispatched the
+same song, then waited for another transition; the controller remained on the
+previous song in buffering state. Search could not recover the ID because it
+only found a live rendition (score 135, below the unchanged threshold of 150).
+
+The receiver now fetches the requested video directly through anonymous
+WEB_REMIX `/next` metadata, accepting only its exact video ID row and matching
+title, artist and duration (within 2.5 seconds). Lookups run on the identity
+worker, with a bounded cache and short negative cache. If the correct next item
+is already playing it is confirmed without redispatch. Unknown metadata leaves
+the previous confirmed identity intact and does not cause guessed playback.
+Only verified title/artist conflict triggers correction. A stale or unavailable
+duration alone cannot trigger a restart. This can delay synchronization when the
+catalog is unavailable or localized metadata differs; it does not guarantee
+gapless audio or eliminate all divergent native autoplay.
+
+The b1090 trace also showed an intermediate return to Fall Harder being
+incorrectly confirmed as Jamaica's ID. A mere MediaSession transition is no
+longer accepted as selection proof. Exact-ID metadata can establish identity
+when the native ID is absent, and the live track/request are rechecked before
+applying asynchronous results. The identity-only preference namespace is
+versioned to discard associations written by the old transition-only rule;
+pairing and other app settings are retained. The b1090 callback change is
+reverted; the existing periodic sync remains in use.
+
+Regression checks cover already-playing Centro, previous-song metadata,
+different artist/live recording/duration, missing metadata, and exact-ID JSON
+row selection. End-to-end audio and both-screen acceptance require a signed
+0.6.41 device test; offline tests do not establish these results.
