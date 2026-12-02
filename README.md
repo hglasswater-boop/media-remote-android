@@ -115,6 +115,8 @@ YT Music Remoteは起動時にCast待受を開始します。
 
 YouTube MusicのMediaSessionとYouTube Loungeの状態同期にはタイミング差があります。曲変更後に数秒待っても更新されない場合は、接続し直すか再生側YouTube Musicの状態を確認してください。
 
+操作側がバックグラウンドに回ってLounge接続が一時的に切れても、再生側は曲情報の更新を続けます。接続表示だけ残って曲名が古い場合は、操作側の再生操作が届くかも確認してください。
+
 問題が解決しない場合は、再現手順・Androidバージョン・YouTube Musicバージョン・端末名を添えて [Issue](https://github.com/hglasswater-boop/media-remote-android/issues/new/choose) を作成してください。
 
 ## 既知の制約
@@ -122,6 +124,7 @@ YouTube MusicのMediaSessionとYouTube Loungeの状態同期にはタイミン�
 - `Favorite Songs` などのプレイリスト名が操作側で「再生キュー」と表示される場合があります
 - 純正Chromecastと完全に同じメタデータ同期を保証するものではありません
 - RQキューでは、再生側YouTube Musicが操作側と異なる次曲を一瞬開始してから、操作側キューの次曲へ切り替わることがあります
+  - 0.6.41では次曲IDの曲名・アーティスト・長さを直接照合し、一致する曲の再選曲を避けます。照会できない場合は成功を推測せず、同期が待機することがあります。実音での改善は検証待ちです
 - DIAL / YouTube Lounge互換の非公開プロトコルに依存しているため、YouTube Musicの更新で互換性が変わる可能性があります
 - DRM解除・Google Cast証明書の偽装・Googleアカウント情報の保存は行いません
 

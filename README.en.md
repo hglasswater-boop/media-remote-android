@@ -116,6 +116,7 @@ If the problem persists, open an [Issue](https://github.com/hglasswater-boop/med
 
 - Some playlists, including `Favorite Songs`, may appear as a generic queue name on the controller
 - Metadata behavior is not guaranteed to match a genuine Chromecast exactly
+- For RQ transitions, 0.6.41 checks the requested video's exact title, artist and duration before redispatching playback. Failed lookups can delay synchronization; audible improvement still needs device verification
 - Compatibility may change whenever YouTube Music changes its undocumented DIAL / Lounge behavior
 - The project does not bypass DRM, spoof Google Cast certificates, or store Google account credentials
 
