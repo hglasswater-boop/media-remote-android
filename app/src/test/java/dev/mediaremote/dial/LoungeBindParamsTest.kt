@@ -8,9 +8,17 @@ class LoungeBindParamsTest {
     private fun params() = LoungeBindParams("device", "receiver", "model") { values ->
         values.entries.joinToString("&") { "${it.key}=${it.value}" }
     }.apply {
-        loungeIdToken = "test-token"
+        setCredentials("test-token", "test-secret")
         sid = "test-session"
         gsessionId = "test-global-session"
+    }
+
+    @Test fun authenticateEveryChannelRequest() {
+        val params = params()
+        for (query in listOf(params.initSessionQuery(), params.rpcQuery(), params.sendMessageQuery(null))) {
+            assertTrue(query.split('&').contains("screenIdSecret=test-secret"))
+            assertTrue(query.split('&').contains("enforce_screen_id_secret_validation=true"))
+        }
     }
 
     @Test fun hoursOfOutgoingPlaybackUpdatesDoNotSkipTheNextIncomingCommand() {

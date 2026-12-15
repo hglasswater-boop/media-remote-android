@@ -11,7 +11,15 @@ internal class LoungeBindParams(
     private val modelName: String,
     private val queryEncoder: (Map<String, String>) -> String = ::encode,
 ) {
-    @Volatile var loungeIdToken: String? = null
+    private var loungeIdToken: String? = null
+    private var screenSecret: String? = null
+
+    @Synchronized
+    fun setCredentials(token: String, secret: String) {
+        require(token.isNotBlank() && secret.isNotBlank())
+        loungeIdToken = token
+        screenSecret = secret
+    }
     @Volatile var sid: String? = null
     @Volatile var gsessionId: String? = null
     @Volatile var aid: Int = -1
@@ -39,15 +47,13 @@ internal class LoungeBindParams(
     }
 
     @Synchronized
-    fun initSessionQuery(screenSecret: String): String {
+    fun initSessionQuery(): String {
         val token = requireNotNull(loungeIdToken) { "Missing lounge token" }
         return queryEncoder(
             common(token) + mapOf(
                 "deviceInfo" to deviceInfo().toString(),
                 "RID" to (rid++).toString(),
                 "CVER" to "1",
-                "screenIdSecret" to screenSecret,
-                "enforce_screen_id_secret_validation" to "true",
             ),
         )
     }
@@ -99,6 +105,8 @@ internal class LoungeBindParams(
         "cst" to "m",
         "mdxVersion" to "2",
         "loungeIdToken" to token,
+        "screenIdSecret" to requireNotNull(screenSecret),
+        "enforce_screen_id_secret_validation" to "true",
         "VER" to "8",
         "v" to "2",
         "zx" to UUID.randomUUID().toString().replace("-", "").take(12),

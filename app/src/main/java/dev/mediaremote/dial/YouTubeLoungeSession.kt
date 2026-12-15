@@ -323,9 +323,9 @@ internal class YouTubeLoungeSession(
         val activeSid = active.id
         bindParams.resetForNewSession()
         val token = getLoungeToken(activeSid)
-        bindParams.loungeIdToken = token
+        bindParams.setCredentials(token, active.secret)
 
-        val initUrl = "$URL_BIND?${bindParams.initSessionQuery(active.secret)}"
+        val initUrl = "$URL_BIND?${bindParams.initSessionQuery()}"
         val init = LoungeHttp.postForm(initUrl, mapOf("count" to "0"))
         requireSuccessful(init, "Initial Lounge bind")
 
