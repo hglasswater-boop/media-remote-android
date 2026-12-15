@@ -5,6 +5,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SelectionPositionTest {
+    @Test fun doesNotReplayTheIntroAfterTrackConfirmation() {
+        for (position in listOf(0L, 1375L, 1521L, 1687L, 4000L)) {
+            assertEquals(false, needsSelectionSeek(0L, position))
+        }
+        assertEquals(true, needsSelectionSeek(0L, 4001L))
+        assertEquals(true, needsSelectionSeek(0L, 210000L))
+        assertEquals(true, needsSelectionSeek(1234L, 0L))
+    }
+
     @Test fun preservesZeroStartPosition() {
         assertEquals(0L, selectionPositionMs(0.0))
     }

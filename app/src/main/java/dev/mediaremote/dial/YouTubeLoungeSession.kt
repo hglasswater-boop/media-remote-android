@@ -44,6 +44,13 @@ internal fun selectionPositionMs(currentTimeSeconds: Double?): Long? {
     return (currentTimeSeconds * 1_000.0).toLong().coerceAtLeast(0L)
 }
 
+// A confirmed track may already have played for the duration of the selection guard.
+// A delayed seek to zero would replay its intro. Retain correction for stale positions.
+internal fun needsSelectionSeek(targetMs: Long, liveMs: Long): Boolean =
+    targetMs != 0L || liveMs !in 0L..SENDER_SELECTION_GUARD_MS
+
+private const val SENDER_SELECTION_GUARD_MS = 4_000L
+
 /** A same-track selection may restart playback without replacing any queue item IDs. */
 internal fun selectionRestartObserved(
     baseline: MediaSnapshot,
@@ -758,6 +765,12 @@ internal class YouTubeLoungeSession(
                         positionMs.coerceIn(0L, live.durationMs)
                     } else {
                         positionMs.coerceAtLeast(0L)
+                    }
+                    if (!needsSelectionSeek(targetMs, live.positionMs)) {
+                        Log.i(TAG, "setPlaylist already at start: positionMs=${live.positionMs}; skipping seek")
+                        clearSenderSelectionSeek()
+                        requestMediaSync(aid = null, force = true, delayMs = 120)
+                        return@schedule
                     }
                     if (MediaSessionBridge.execute(
                             appContext,
@@ -1749,7 +1762,6 @@ internal class YouTubeLoungeSession(
         private val STATE_RESYNC_RETRY_DELAYS_MS = longArrayOf(750L, 1_500L, 3_000L)
         private const val POSITION_CHANGE_THRESHOLD_MS = 400L
         private const val TRACK_DURATION_TOLERANCE_MS = 2_500L
-        private const val SENDER_SELECTION_GUARD_MS = 4_000L
         private const val SET_PLAYLIST_SEEK_DELAY_MS = 150L
         private const val SET_PLAYLIST_SEEK_RETRY_DELAY_MS = 150L
         private const val SELECTION_POSITION_OVERRIDE_MS = 1_500L
