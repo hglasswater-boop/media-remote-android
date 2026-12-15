@@ -1,7 +1,23 @@
 package dev.mediaremote.dial
 
 import android.content.Context
+import android.util.AtomicFile
+import java.io.File
 import java.util.UUID
+import org.json.JSONObject
+
+internal class LoungeScreen(val id: String, val secret: String) {
+    init {
+        require(id.isNotBlank() && secret.isNotBlank()) { "Incomplete Lounge credentials" }
+    }
+
+    companion object {
+        fun parse(raw: String): LoungeScreen = runCatching {
+            val json = JSONObject(raw)
+            LoungeScreen(json.get("screenId") as String, json.get("screenIdSecret") as String)
+        }.getOrNull() ?: error("Invalid Lounge screen credentials")
+    }
+}
 
 internal object DialIdentityStore {
     private const val PREFS = "dial_youtube_receiver"
@@ -36,14 +52,29 @@ internal object DialIdentityStore {
         return next
     }
 
-    fun screenId(context: Context): String? =
-        prefs(context).getString(SCREEN_ID, null)?.takeIf { it.isNotBlank() }
+    // Store both fields together. An old ID alone cannot authenticate a pairing.
+    private fun screenFile(context: Context) =
+        AtomicFile(File(context.noBackupFilesDir, "lounge-screen.json"))
 
-    fun saveScreenId(context: Context, screenId: String) {
-        prefs(context).edit().putString(SCREEN_ID, screenId.trim()).apply()
-    }
+    @Synchronized
+    fun screen(context: Context): LoungeScreen? = runCatching {
+        LoungeScreen.parse(screenFile(context).readFully().decodeToString())
+    }.getOrNull()
 
-    fun clearScreenId(context: Context) {
+    @Synchronized
+    fun saveScreen(context: Context, screen: LoungeScreen) {
+        val file = screenFile(context)
+        val data = JSONObject()
+            .put("screenId", screen.id)
+            .put("screenIdSecret", screen.secret)
+        val stream = file.startWrite()
+        try {
+            stream.write(data.toString().encodeToByteArray())
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
         prefs(context).edit().remove(SCREEN_ID).apply()
     }
 

@@ -101,7 +101,7 @@ internal class YouTubeLoungeSession(
         modelName = Build.MODEL,
     )
 
-    @Volatile private var screenId: String? = null
+    @Volatile private var screen: LoungeScreen? = null
     @Volatile private var rpcConnection: HttpURLConnection? = null
     @Volatile private var rpcFuture: Future<*>? = null
     @Volatile private var mediaSyncFuture: ScheduledFuture<*>? = null
@@ -260,8 +260,8 @@ internal class YouTubeLoungeSession(
         ) {
             Thread.sleep(50)
         }
-        val sid = screenId
-        if (!sessionReady || !rpcEstablished || sid.isNullOrBlank()) {
+        val active = screen
+        if (!sessionReady || !rpcEstablished || active == null) {
             Log.w(TAG, "Pairing requested before Lounge RPC was ready")
             onStatus("Lounge RPC未準備のためpairing失敗")
             return false
@@ -275,7 +275,10 @@ internal class YouTubeLoungeSession(
                     "access_type" to "permanent",
                     "app" to SCREEN_APP,
                     "pairing_code" to cleanCode,
-                    "screen_id" to sid,
+                    "screen_id" to active.id,
+                    "screenId" to active.id,
+                    "screenIdSecret" to active.secret,
+                    "enforce_screen_id_secret_validation" to "true",
                     "screen_name" to screenName,
                     "device_id" to DialIdentityStore.loungeDeviceId(appContext),
                 ),
@@ -287,7 +290,7 @@ internal class YouTubeLoungeSession(
         }
 
         if (response.code !in 200..299) {
-            Log.w(TAG, "Pairing registration HTTP ${response.code}: ${response.body}")
+            Log.w(TAG, "Pairing registration HTTP ${response.code}")
             onStatus("YouTube Lounge pairing失敗 HTTP ${response.code}")
             return false
         }
@@ -300,34 +303,29 @@ internal class YouTubeLoungeSession(
         rpcEstablished = false
         bindParams.resetForNewSession()
 
-        val storedSid = DialIdentityStore.screenId(appContext)?.takeIf { it.isNotBlank() }
-        if (storedSid == null) {
-            val freshSid = generateScreenId()
-            DialIdentityStore.saveScreenId(appContext, freshSid)
-            establishForScreen(freshSid)
-            return
-        }
-
-        runCatching { establishForScreen(storedSid) }
-            .getOrElse { error ->
-                // A screen id can outlive its Lounge token or server-side bind. Do not retry a
-                // permanently stale id forever; create a fresh one and let the next DIAL pairing
-                // attach the sender to the recovered session.
-                Log.w(TAG, "Stored Lounge screen bind failed; creating a fresh screen", error)
-                DialIdentityStore.clearScreenId(appContext)
-                val freshSid = generateScreenId()
-                DialIdentityStore.saveScreenId(appContext, freshSid)
-                establishForScreen(freshSid)
+        val stored = DialIdentityStore.screen(appContext)
+        if (stored != null) {
+            try {
+                establishForScreen(stored)
+                return
+            } catch (error: LoungeHttp.StatusException) {
+                if (error.code !in setOf(400, 401, 403, 404, 410)) throw error
+                Log.w(TAG, "Stored Lounge screen rejected (HTTP ${error.code})")
             }
+        }
+        val fresh = generateScreen()
+        establishForScreen(fresh)
+        DialIdentityStore.saveScreen(appContext, fresh)
     }
 
-    private fun establishForScreen(activeSid: String) {
-        val previousScreenId = screenId
+    private fun establishForScreen(active: LoungeScreen) {
+        val previousScreenId = screen?.id
+        val activeSid = active.id
         bindParams.resetForNewSession()
         val token = getLoungeToken(activeSid)
         bindParams.loungeIdToken = token
 
-        val initUrl = "$URL_BIND?${bindParams.initSessionQuery()}"
+        val initUrl = "$URL_BIND?${bindParams.initSessionQuery(active.secret)}"
         val init = LoungeHttp.postForm(initUrl, mapOf("count" to "0"))
         requireSuccessful(init, "Initial Lounge bind")
 
@@ -336,19 +334,19 @@ internal class YouTubeLoungeSession(
         check(!bindParams.sid.isNullOrBlank()) { "Lounge bind did not provide SID" }
         check(!bindParams.gsessionId.isNullOrBlank()) { "Lounge bind did not provide gsessionid" }
 
-        screenId = activeSid
+        screen = active
         sessionReady = true
         if (previousScreenId != null && previousScreenId != activeSid) {
             Log.i(TAG, "Lounge screen id changed; waiting for a fresh sender pairing")
             resetSenderStateForReconnect(clearPlayback = true)
         }
-        Log.i(TAG, "Lounge initial bind ready for theme=m screenId=$activeSid")
+        Log.i(TAG, "Lounge initial bind ready for theme=m")
     }
 
-    private fun generateScreenId(): String {
+    private fun generateScreen(): LoungeScreen {
         val response = LoungeHttp.get(URL_GENERATE_SCREEN_ID)
         requireSuccessful(response, "generate_screen_id")
-        return response.body.trim().also { check(it.isNotBlank()) { "Empty screen id" } }
+        return LoungeScreen.parse(response.body)
     }
 
     private fun getLoungeToken(sid: String): String {
@@ -1742,7 +1740,7 @@ internal class YouTubeLoungeSession(
         private const val TAG = "YouTubeLoungeSession"
         private const val SCREEN_APP = "ytcr"
         private const val BASE = "https://www.youtube.com"
-        private const val URL_GENERATE_SCREEN_ID = "$BASE/api/lounge/pairing/generate_screen_id"
+        private const val URL_GENERATE_SCREEN_ID = "$BASE/api/lounge/pairing/generate_screen_id?enable_screen_id_secret_generation=true"
         private const val URL_GET_LOUNGE_TOKEN = "$BASE/api/lounge/pairing/get_lounge_token_batch"
         private const val URL_REGISTER_PAIRING_CODE = "$BASE/api/lounge/pairing/register_pairing_code"
         private const val URL_BIND = "$BASE/api/lounge/bc/bind"

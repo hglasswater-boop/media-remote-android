@@ -39,13 +39,15 @@ internal class LoungeBindParams(
     }
 
     @Synchronized
-    fun initSessionQuery(): String {
+    fun initSessionQuery(screenSecret: String): String {
         val token = requireNotNull(loungeIdToken) { "Missing lounge token" }
         return queryEncoder(
             common(token) + mapOf(
                 "deviceInfo" to deviceInfo().toString(),
                 "RID" to (rid++).toString(),
                 "CVER" to "1",
+                "screenIdSecret" to screenSecret,
+                "enforce_screen_id_secret_validation" to "true",
             ),
         )
     }
