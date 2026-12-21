@@ -5,7 +5,7 @@
 ![Android CI](https://github.com/hglasswater-boop/media-remote-android/actions/workflows/android.yml/badge.svg)
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+[![License: MIT + NO CLAUDE](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-yellow.svg)](LICENSE)
 
 **Android端末で動いているYouTube Musicを、別の端末のYouTube MusicからCast感覚で遠隔操作するための非公式アプリです。**
 
@@ -197,10 +197,10 @@ Issue、動作報告、互換性情報、Pull Requestを歓迎します。
 
 ## License
 
-このプロジェクトは [MIT License](LICENSE) で公開しています。
+このプロジェクトの自作部分は [MIT + NO CLAUDE License](LICENSE)（MIT を基にした独自のソース公開ライセンス）で公開しています。Claude、Claude Code、Anthropic API（第三者サービス経由を含む）を用いた利用・解析・改変・学習への使用は禁止します。他の AI の利用は許可します。以前のバージョンに対して既に付与された MIT 許諾には影響しません。
 
 第三者プロジェクト由来の情報・ライセンス表記は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
 
 ---
 
-YT Music Remote is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC or YouTube.
+YT Music Remote is an independent, unofficial source-available project and is not affiliated with, endorsed by, or sponsored by Google LLC or YouTube.
