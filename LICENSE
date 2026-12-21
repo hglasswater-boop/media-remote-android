@@ -1,4 +1,6 @@
-MIT License
+MIT + NO CLAUDE License
+
+LicenseRef-MIT-NO-CLAUDE
 
 Copyright (c) 2026 hglasswater-boop
 
@@ -11,6 +13,26 @@ furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
+
+NO CLAUDE condition
+
+Notwithstanding the permission grant above, the license granted by this
+document does not permit use, analysis, modification, generation of
+derivative works, or training or evaluation using the Software through
+Anthropic's Claude models, Claude Code, or Anthropic API, whether directly
+or through a third-party service. You may not submit, transmit, or make
+the Software available to those tools or services for those purposes.
+Use with other AI tools is permitted, subject to the other conditions
+of this license.
+
+This condition applies only to material for which the copyright holder
+above is entitled to grant this license. Third-party components remain
+subject to their respective licenses; see THIRD_PARTY_NOTICES.md. Nothing
+in this license revokes or restricts rights previously granted under
+the MIT License or rights independently granted under another license.
+
+This is a custom, MIT-derived source-available license, not the
+standard MIT License or an OSI-approved open-source license.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

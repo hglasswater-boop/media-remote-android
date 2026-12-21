@@ -90,6 +90,10 @@ Do not add DRM bypasses, Google Cast certificate spoofing, or Accessibility-driv
 
 Any new network listener should default to the smallest practical exposure and must be documented.
 
+## Project license
+
+Contributions to the original project code are governed by the [MIT + NO CLAUDE License](LICENSE). Do not use Claude, Claude Code, or the Anthropic API (including through third-party services) to analyze or modify the project's covered code. Other AI tools are permitted. Preserve the separate licenses for third-party code.
+
 ## Third-party code
 
 If you add or substantially adapt third-party code or protocol research, update `THIRD_PARTY_NOTICES.md` and preserve the required license notices.

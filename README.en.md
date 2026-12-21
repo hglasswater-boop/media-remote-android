@@ -5,7 +5,7 @@
 ![Android CI](https://github.com/hglasswater-boop/media-remote-android/actions/workflows/android.yml/badge.svg)
 ![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+[![License: MIT + NO CLAUDE](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-yellow.svg)](LICENSE)
 
 **An unofficial Android app that lets one YouTube Music device remotely control another, using a Cast-like flow.**
 
@@ -185,8 +185,8 @@ The app does not store Google account credentials. Because it listens on the loc
 
 ## License
 
-This project is released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attribution.
+The original project code is available under the [MIT + NO CLAUDE License](LICENSE), a custom MIT-derived source-available license, not the standard MIT License. Use, analysis, modification, or training through Claude, Claude Code, or the Anthropic API (including via third-party services) is not permitted. Other AI tools remain permitted. Previously granted MIT permissions for earlier versions are unaffected. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attribution and unchanged license terms.
 
 ---
 
-YT Music Remote is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC or YouTube.
+YT Music Remote is an independent, unofficial source-available project and is not affiliated with, endorsed by, or sponsored by Google LLC or YouTube.
