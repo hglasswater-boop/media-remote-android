@@ -39,7 +39,7 @@ internal object YouTubeMusicTrackResolver {
     private val expectedCache = LinkedHashMap<String, Pair<ExpectedTrack?, Long>>()
 
     /** Fetch only the requested video, never substitute a title-search result. Worker thread only. */
-    fun expectedTrack(videoId: String): ExpectedTrack? {
+    fun expectedTrack(videoId: String, cacheMiss: Boolean = true): ExpectedTrack? {
         if (!YOUTUBE_VIDEO_ID.matches(videoId)) return null
         synchronized(expectedCache) {
             expectedCache[videoId]?.takeIf { it.second > System.currentTimeMillis() }?.let { return it.first }
@@ -73,6 +73,7 @@ internal object YouTubeMusicTrackResolver {
             null
         }
         synchronized(expectedCache) {
+            if (result == null && !cacheMiss) return null
             expectedCache[videoId] = result to (System.currentTimeMillis() + if (result == null) 15_000L else POSITIVE_CACHE_MS)
             while (expectedCache.size > MAX_CACHE_ENTRIES) expectedCache.remove(expectedCache.keys.first())
         }

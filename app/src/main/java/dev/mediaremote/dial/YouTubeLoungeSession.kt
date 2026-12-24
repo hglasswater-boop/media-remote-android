@@ -117,6 +117,8 @@ internal class YouTubeLoungeSession(
     @Volatile private var senderConnected = false
     @Volatile private var pendingStateAid: Int? = null
     @Volatile private var pendingIdentityKey: String? = null
+    private val rqEndMonitor = RqEndMonitor()
+    private var endPoll: ScheduledFuture<*>? = null
     private var rqTransitionInspectionKey: String? = null
     private val outgoingOffset = AtomicInteger(0)
     @Volatile private var currentVideoId: String? = null
@@ -995,6 +997,32 @@ internal class YouTubeLoungeSession(
         if (force || mediaChanged || actionsChanged) sendHasPreviousNextChanged(aid, snapshot)
 
         lastMediaSnapshot = confirmedSnapshot
+        prepareRqEnd(snapshot)
+    }
+
+    @Synchronized
+    private fun prepareRqEnd(snapshot: MediaSnapshot) {
+        val index = currentIndex
+        val next = if (currentVideoConfirmed && senderExpectedVideoId == null &&
+            currentListId?.startsWith("RQ", ignoreCase = true) == true &&
+            index != null && index >= 0 && currentVideoIds.getOrNull(index) == currentVideoId
+        ) currentVideoIds.getOrNull(index + 1)?.takeUnless { it == currentVideoId } else null
+        if (endPoll?.isDone == false) return
+        val plan = rqEndMonitor.update(next, snapshot.playing, snapshot.durationMs, snapshot.positionMs)
+        plan.prefetch?.let { id ->
+            identityResolverExecutor.execute {
+                if (running.get()) YouTubeMusicTrackResolver.expectedTrack(id, cacheMiss = false)
+            }
+        }
+        if (plan.poll) {
+            endPoll = mediaSyncExecutor.schedule({
+                synchronized(this) {
+                    endPoll = null
+                    runCatching { publishMediaState(null, force = false) }
+                        .onFailure { Log.w(TAG, "End-of-track sync failed", it) }
+                }
+            }, 100L, TimeUnit.MILLISECONDS)
+        }
     }
 
     @Synchronized
